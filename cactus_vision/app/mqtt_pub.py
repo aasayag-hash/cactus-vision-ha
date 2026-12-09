@@ -16,6 +16,11 @@ def slug(text):
     return re.sub(r"[^a-z0-9_]+", "_", str(text).lower()).strip("_") or "x"
 
 
+def _jstr(text):
+    """Literal de string seguro para una plantilla Jinja (escapa comillas)."""
+    return json.dumps(str(text), ensure_ascii=False)
+
+
 class MqttBridge:
     def __init__(self, host, port, user, password, base=BASE, discovery=DISCOVERY, tls=False):
         self.host, self.port = host, int(port)
@@ -128,13 +133,13 @@ class MqttBridge:
             configs[f"{self.discovery}/binary_sensor/{self.base}_{key}/l_{s}/config"] = {
                 **common, "name": label.strip().capitalize(), "unique_id": f"{self.base}_{key}_l_{s}",
                 "state_topic": state, "device_class": "occupancy",
-                "value_template": f"{{{{ 'ON' if value_json.labels['{label.strip().lower()}'] else 'OFF' }}}}",
+                "value_template": "{{ 'ON' if value_json.labels.get(%s) else 'OFF' }}" % _jstr(label.strip().lower()),
             }
         for field in form_fields:
             s = slug(field)
             configs[f"{self.discovery}/sensor/{self.base}_{key}/f_{s}/config"] = {
                 **common, "name": field, "unique_id": f"{self.base}_{key}_f_{s}",
-                "state_topic": state, "value_template": f"{{{{ value_json.form['{field}'] }}}}",
+                "state_topic": state, "value_template": "{{ value_json.form.get(%s) }}" % _jstr(field),
             }
         with self._lock:
             for topic in set(self._published.get(key, [])) - set(configs):

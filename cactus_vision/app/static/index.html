@@ -433,7 +433,7 @@ form.onsubmit = async e => {
 };
 $('#btnProbe').onclick = async () => {
   setMsg('#camMsg', 'Probando stream…', true);
-  const r = await api('api/test', {method:'POST', body: JSON.stringify({url: form.url.value.trim()})}).catch(e => ({ok:false, error:e.message}));
+  const r = await api('api/test', {method:'POST', body: JSON.stringify({url: form.url.value.trim(), id: cur.id})}).catch(e => ({ok:false, error:e.message}));
   setMsg('#camMsg', r.ok ? `✓ Stream OK (${r.width}×${r.height})` : `✗ ${r.error}`, r.ok);
   if (r.ok) { stopPreview(); showPreview('data:image/jpeg;base64,' + r.frame_b64, null); $('#pvMeta').textContent = 'frame de prueba'; }
 };

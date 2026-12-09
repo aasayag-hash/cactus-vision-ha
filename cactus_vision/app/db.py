@@ -155,6 +155,18 @@ def set_frigate(cfg):
     return merged
 
 
+def get_frigate_cameras():
+    """Cámaras de Frigate vistas alguna vez (para re-anunciarlas tras reiniciar)."""
+    with _lock, _conn() as c:
+        r = c.execute("SELECT v FROM settings WHERE k='frigate_cameras'").fetchone()
+    return json.loads(r["v"]) if r else []
+
+
+def set_frigate_cameras(names):
+    with _lock, _conn() as c:
+        c.execute("INSERT OR REPLACE INTO settings(k,v) VALUES('frigate_cameras',?)", (json.dumps(list(names)),))
+
+
 # ---------- MQTT ----------
 MQTT_DEFAULTS = {
     "enabled": True,

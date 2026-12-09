@@ -97,6 +97,11 @@ def announce_frigate(camera):
     _announce(frigate_key(camera), f"Frigate {camera}", cfg["watch_labels"], cfg["form"], False, cfg["outputs"])
 
 
+def _new_frigate_camera(camera):
+    db.set_frigate_cameras(sorted(frigate.cameras))
+    announce_frigate(camera)
+
+
 def build_attributes(result, lines, meta, attrs_cfg):
     """Arma los atributos publicados según lo que el usuario eligió en 'Salidas'."""
     attrs = {"objects_count": summarize_objects(result), **meta}
@@ -122,6 +127,11 @@ def strip_masks(result):
     r = dict(result)
     r["objects"] = [{k: v for k, v in o.items() if k != "mask"} for o in result.get("objects") or []]
     return r
+
+
+def _real_url(url, stored):
+    """Si la URL llega enmascarada (user:***@), conservar la guardada."""
+    return stored if stored and url == mask_url(stored) else url
 
 
 def start_worker(cam):
@@ -151,7 +161,7 @@ def camera_status(cam):
 
 def cam_public(cam):
     d = dict(cam)
-    d["url_masked"] = mask_url(cam["url"])
+    d["url"] = d["url_masked"] = mask_url(cam["url"])  # nunca exponer la contraseña
     d["key"] = camera_key(cam["id"])
     d["status"] = camera_status(cam)
     return d
@@ -212,7 +222,8 @@ async def startup():
     db.init()
     engine.listeners.append(on_result)
     engine.start()
-    frigate = FrigateWatcher(engine, db.get_frigate, announce_frigate)
+    frigate = FrigateWatcher(engine, db.get_frigate, _new_frigate_camera)
+    frigate.cameras = set(db.get_frigate_cameras())
     start_mqtt()
     for cam in db.list_cameras():
         start_worker(cam)
@@ -305,9 +316,12 @@ def api_add(cam: CameraIn):
 
 @app.put("/api/cameras/{cid}")
 def api_update(cid: int, cam: CameraIn):
-    if not db.get_camera(cid):
+    old = db.get_camera(cid)
+    if not old:
         raise HTTPException(404, "Cámara inexistente")
-    c = db.update_camera(cid, cam.model_dump())
+    data = cam.model_dump()
+    data["url"] = _real_url(data["url"], old["url"])
+    c = db.update_camera(cid, data)
     announce_camera(c)
     start_worker(c)
     return cam_public(c)
@@ -361,7 +375,11 @@ def api_outputs_defaults():
 
 @app.post("/api/test")
 def api_test(body: dict):
-    ok, res = probe(body.get("url", ""))
+    url = body.get("url", "")
+    if body.get("id"):
+        old = db.get_camera(int(body["id"]))
+        url = _real_url(url, old["url"] if old else "")
+    ok, res = probe(url)
     if not ok:
         return {"ok": False, "error": res}
     import base64
@@ -488,6 +506,8 @@ def api_mqtt_put(cfg: MqttIn):
     if mqtt and (old["base_topic"] != cfg.base_topic or old["discovery_prefix"] != cfg.discovery_prefix):
         for cam in db.list_cameras():  # limpiar entidades publicadas con los topics viejos
             mqtt.remove(camera_key(cam["id"]))
+        for camname in (frigate.cameras if frigate else []):
+            mqtt.remove(frigate_key(camname))
     saved = db.set_mqtt(cfg.model_dump())
     start_mqtt()
     return _mqtt_public(saved)

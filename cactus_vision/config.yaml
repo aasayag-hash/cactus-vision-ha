@@ -1,5 +1,5 @@
 name: Cactus Vision
-version: "0.2.0"
+version: "0.2.1"
 slug: cactus_vision
 description: Análisis de cámaras RTSP y eventos de Frigate con el modelo de visión Mirage (Cactus), publicado en Home Assistant.
 url: https://github.com/aasayag-hash/cactus-vision-ha
