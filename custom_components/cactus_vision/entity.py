@@ -9,8 +9,23 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 
 
+def outputs_of(src: dict | None) -> dict:
+    return (src or {}).get("outputs") or {}
+
+
+def output_on(src: dict | None, path: str) -> bool:
+    """Lee un toggle de 'Salidas' (p.ej. 'sensors.objects' o 'image'); por defecto activo."""
+    node = outputs_of(src)
+    for part in path.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return True
+        node = node[part]
+    return bool(node)
+
+
 class CactusEntity(CoordinatorEntity):
     _attr_has_entity_name = True
+    output_toggle: str | None = None  # salida que habilita esta entidad
 
     def __init__(self, coordinator, key: str, suffix: str, name: str) -> None:
         super().__init__(coordinator)
@@ -34,7 +49,9 @@ class CactusEntity(CoordinatorEntity):
 
     @property
     def available(self) -> bool:
-        return super().available and self.source is not None
+        if not (super().available and self.source is not None):
+            return False
+        return self.output_toggle is None or output_on(self.source, self.output_toggle)
 
 
 def setup_dynamic(coordinator, async_add_entities, build: Callable[[str, dict], list]) -> None:

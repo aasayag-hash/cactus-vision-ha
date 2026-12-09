@@ -89,6 +89,8 @@ class CactusCoordinator(DataUpdateCoordinator[dict]):
         else:
             data[key] = {**data[key], "latest": res}
             self.async_set_updated_data(data)
+        if not (res.get("outputs") or {}).get("event", True):
+            return
         self.hass.bus.async_fire(EVENT_DETECTION, {
             "key": key,
             "camera": res.get("meta", {}).get("camera"),

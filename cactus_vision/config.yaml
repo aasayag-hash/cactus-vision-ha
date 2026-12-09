@@ -1,5 +1,5 @@
 name: Cactus Vision
-version: "0.1.0"
+version: "0.2.0"
 slug: cactus_vision
 description: Análisis de cámaras RTSP y eventos de Frigate con el modelo de visión Mirage (Cactus), publicado en Home Assistant.
 url: https://github.com/aasayag-hash/cactus-vision-ha
@@ -24,13 +24,5 @@ ports_description:
   8099/tcp: API/web directa (opcional; la integración usa la red interna)
 options:
   log_level: info
-  mqtt_host: ""
-  mqtt_port: 1883
-  mqtt_user: ""
-  mqtt_password: ""
 schema:
   log_level: list(debug|info|warning|error)
-  mqtt_host: str?
-  mqtt_port: port
-  mqtt_user: str?
-  mqtt_password: password?

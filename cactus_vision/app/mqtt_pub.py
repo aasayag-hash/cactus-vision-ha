@@ -10,7 +10,6 @@ log = logging.getLogger("cactus_vision.mqtt")
 
 BASE = "cactus_vision"
 DISCOVERY = "homeassistant"
-AVAIL = f"{BASE}/status"
 
 
 def slug(text):
@@ -18,16 +17,23 @@ def slug(text):
 
 
 class MqttBridge:
-    def __init__(self, host, port, user, password):
+    def __init__(self, host, port, user, password, base=BASE, discovery=DISCOVERY, tls=False):
         self.host, self.port = host, int(port)
+        self.base = (base or BASE).strip("/")
+        self.discovery = (discovery or DISCOVERY).strip("/")
+        self.avail = f"{self.base}/status"
         self.connected = False
+        self.last_error = ""
         self._published = {}  # key -> [topics de config]
         self._subs = {}  # topic -> callback(payload_bytes)
         self._lock = threading.Lock()
+        self.on_connected = None  # callback: re-anunciar entidades tras (re)conexión
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="cactus_vision")
         if user:
             self.client.username_pw_set(user, password or None)
-        self.client.will_set(AVAIL, "offline", retain=True)
+        if tls:
+            self.client.tls_set()
+        self.client.will_set(self.avail, "offline", retain=True)
         self.client.on_connect = self._on_connect
         self.client.on_disconnect = self._on_disconnect
         self.client.on_message = self._on_message
@@ -36,15 +42,29 @@ class MqttBridge:
         self.client.connect_async(self.host, self.port, keepalive=30)
         self.client.loop_start()
 
+    def stop(self):
+        try:
+            self.client.publish(self.avail, "offline", retain=True)
+            self.client.disconnect()
+            self.client.loop_stop()
+        except Exception:
+            pass
+
     def _on_connect(self, client, userdata, flags, rc, props=None):
         self.connected = not rc.is_failure if hasattr(rc, "is_failure") else rc == 0
+        self.last_error = "" if self.connected else str(rc)
         log.info("MQTT conectado a %s:%s (%s)", self.host, self.port, rc)
-        client.publish(AVAIL, "online", retain=True)
+        if not self.connected:
+            return
+        client.publish(self.avail, "online", retain=True)
+        if self.on_connected:
+            self.on_connected()
         for topic in list(self._subs):
             client.subscribe(topic)
 
     def _on_disconnect(self, client, userdata, flags, rc, props=None):
         self.connected = False
+        self.last_error = f"desconectado ({rc})"
         log.warning("MQTT desconectado (%s)", rc)
 
     def _on_message(self, client, userdata, msg):
@@ -65,46 +85,55 @@ class MqttBridge:
             self.client.subscribe(topic)
 
     # ---------- discovery ----------
-    def announce(self, key, name, labels, form_fields, with_online):
-        """Publica (o re-publica) las entidades de una fuente."""
-        dev = {"identifiers": [f"{BASE}_{key}"], "name": f"Cactus Vision {name}",
+    def announce(self, key, name, labels, form_fields, with_online, sensors=None):
+        """Publica (o re-publica) las entidades de una fuente. `sensors` indica cuáles crear."""
+        sensors = sensors or {}
+        on = lambda s: sensors.get(s, True)  # noqa: E731
+        dev = {"identifiers": [f"{self.base}_{key}"], "name": f"Cactus Vision {name}",
                "manufacturer": "Cactus Vision", "model": "Mirage"}
-        state = f"{BASE}/{key}/state"
-        attrs = f"{BASE}/{key}/attributes"
-        common = {"availability_topic": AVAIL, "device": dev}
+        state = f"{self.base}/{key}/state"
+        attrs = f"{self.base}/{key}/attributes"
+        common = {"availability_topic": self.avail, "device": dev}
         configs = {
-            f"{DISCOVERY}/sensor/{BASE}_{key}/description/config": {
-                **common, "name": "Descripción", "unique_id": f"{BASE}_{key}_description",
+            f"{self.discovery}/sensor/{self.base}_{key}/description/config": {
+                **common, "name": "Descripción", "unique_id": f"{self.base}_{key}_description",
                 "state_topic": state, "value_template": "{{ value_json.summary[:250] }}",
                 "json_attributes_topic": attrs, "icon": "mdi:eye",
             },
-            f"{DISCOVERY}/sensor/{BASE}_{key}/objects/config": {
-                **common, "name": "Objetos", "unique_id": f"{BASE}_{key}_objects",
+            f"{self.discovery}/sensor/{self.base}_{key}/objects/config": {
+                **common, "name": "Objetos", "unique_id": f"{self.base}_{key}_objects",
                 "state_topic": state, "value_template": "{{ value_json.count }}",
                 "state_class": "measurement", "icon": "mdi:shape",
             },
-            f"{DISCOVERY}/sensor/{BASE}_{key}/latency/config": {
-                **common, "name": "Latencia", "unique_id": f"{BASE}_{key}_latency",
+            f"{self.discovery}/sensor/{self.base}_{key}/latency/config": {
+                **common, "name": "Latencia", "unique_id": f"{self.base}_{key}_latency",
                 "state_topic": state, "value_template": "{{ value_json.latency_ms }}",
                 "unit_of_measurement": "ms", "entity_category": "diagnostic",
             },
         }
-        if with_online:
-            configs[f"{DISCOVERY}/binary_sensor/{BASE}_{key}/online/config"] = {
-                **common, "name": "Stream", "unique_id": f"{BASE}_{key}_online",
-                "state_topic": f"{BASE}/{key}/online", "device_class": "connectivity",
+        for name_key, enabled in (("description", on("description")), ("objects", on("objects")), ("latency", on("latency"))):
+            if not enabled:
+                configs.pop(f"{self.discovery}/sensor/{self.base}_{key}/{name_key}/config")
+        if not on("labels"):
+            labels = []
+        if not on("form"):
+            form_fields = []
+        if with_online and on("online"):
+            configs[f"{self.discovery}/binary_sensor/{self.base}_{key}/online/config"] = {
+                **common, "name": "Stream", "unique_id": f"{self.base}_{key}_online",
+                "state_topic": f"{self.base}/{key}/online", "device_class": "connectivity",
             }
         for label in labels:
             s = slug(label)
-            configs[f"{DISCOVERY}/binary_sensor/{BASE}_{key}/l_{s}/config"] = {
-                **common, "name": label.strip().capitalize(), "unique_id": f"{BASE}_{key}_l_{s}",
+            configs[f"{self.discovery}/binary_sensor/{self.base}_{key}/l_{s}/config"] = {
+                **common, "name": label.strip().capitalize(), "unique_id": f"{self.base}_{key}_l_{s}",
                 "state_topic": state, "device_class": "occupancy",
                 "value_template": f"{{{{ 'ON' if value_json.labels['{label.strip().lower()}'] else 'OFF' }}}}",
             }
         for field in form_fields:
             s = slug(field)
-            configs[f"{DISCOVERY}/sensor/{BASE}_{key}/f_{s}/config"] = {
-                **common, "name": field, "unique_id": f"{BASE}_{key}_f_{s}",
+            configs[f"{self.discovery}/sensor/{self.base}_{key}/f_{s}/config"] = {
+                **common, "name": field, "unique_id": f"{self.base}_{key}_f_{s}",
                 "state_topic": state, "value_template": f"{{{{ value_json.form['{field}'] }}}}",
             }
         with self._lock:
@@ -119,11 +148,11 @@ class MqttBridge:
             for topic in self._published.pop(key, []):
                 self.client.publish(topic, "", retain=True)
         for t in ("state", "attributes", "online"):
-            self.client.publish(f"{BASE}/{key}/{t}", "", retain=True)
+            self.client.publish(f"{self.base}/{key}/{t}", "", retain=True)
 
     def publish_online(self, key, online):
-        self.client.publish(f"{BASE}/{key}/online", "ON" if online else "OFF", retain=True)
+        self.client.publish(f"{self.base}/{key}/online", "ON" if online else "OFF", retain=True)
 
     def publish_result(self, key, payload, attributes):
-        self.client.publish(f"{BASE}/{key}/state", json.dumps(payload, ensure_ascii=False), retain=True)
-        self.client.publish(f"{BASE}/{key}/attributes", json.dumps(attributes, ensure_ascii=False), retain=True)
+        self.client.publish(f"{self.base}/{key}/state", json.dumps(payload, ensure_ascii=False), retain=True)
+        self.client.publish(f"{self.base}/{key}/attributes", json.dumps(attributes, ensure_ascii=False), retain=True)

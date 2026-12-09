@@ -5,15 +5,15 @@ from homeassistant.components.binary_sensor import BinarySensorDeviceClass, Bina
 from homeassistant.const import EntityCategory
 
 from .const import DOMAIN
-from .entity import CactusEntity, label_present, setup_dynamic
+from .entity import CactusEntity, label_present, output_on, setup_dynamic
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coord = hass.data[DOMAIN][entry.entry_id]
 
     def build(key, src):
-        ents = [LabelSensor(coord, key, l) for l in src.get("labels", [])]
-        if src.get("kind") == "rtsp":
+        ents = [LabelSensor(coord, key, l) for l in src.get("labels", [])] if output_on(src, "sensors.labels") else []
+        if src.get("kind") == "rtsp" and output_on(src, "sensors.online"):
             ents.append(OnlineSensor(coord, key))
         return ents
 
@@ -22,6 +22,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class LabelSensor(CactusEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.OCCUPANCY
+    output_toggle = "sensors.labels"
 
     def __init__(self, coord, key, label):
         super().__init__(coord, key, f"l_{label.lower()}", label.capitalize())
@@ -35,6 +36,7 @@ class LabelSensor(CactusEntity, BinarySensorEntity):
 class OnlineSensor(CactusEntity, BinarySensorEntity):
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    output_toggle = "sensors.online"
 
     def __init__(self, coord, key):
         super().__init__(coord, key, "online", "Stream")

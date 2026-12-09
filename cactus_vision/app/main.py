@@ -42,6 +42,12 @@ class CameraIn(BaseModel):
     language: str = "es"
     labels: str = ""
     form: str = ""
+    outputs: dict = Field(default_factory=dict)
+
+    @field_validator("outputs")
+    @classmethod
+    def _outputs(cls, v):
+        return db.merge_outputs(v)
 
     @field_validator("form")
     @classmethod
@@ -64,6 +70,7 @@ class FrigateIn(BaseModel):
     language: str = "es"
     form: str = ""
     watch_labels: str = "person,car"
+    outputs: dict = Field(default_factory=dict)
 
 
 # ---------------- helpers ----------------
@@ -71,17 +78,50 @@ def _csv(text):
     return [x.strip() for x in (text or "").split(",") if x.strip()]
 
 
+def _announce(key, name, labels, form_text, with_online, outputs):
+    if not mqtt:
+        return
+    if not outputs["mqtt"]:
+        mqtt.remove(key)  # salida MQTT desactivada: borrar entidades de HA
+        return
+    form = parse_form(form_text) or {}
+    mqtt.announce(key, name, _csv(labels), list(form), with_online, outputs["sensors"])
+
+
 def announce_camera(cam):
-    if mqtt:
-        form = parse_form(cam["form"]) or {}
-        mqtt.announce(camera_key(cam["id"]), cam["name"], _csv(cam["labels"]), list(form), True)
+    _announce(camera_key(cam["id"]), cam["name"], cam["labels"], cam["form"], True, cam["outputs"])
 
 
 def announce_frigate(camera):
-    if mqtt:
-        cfg = db.get_frigate()
-        form = parse_form(cfg["form"]) or {}
-        mqtt.announce(frigate_key(camera), f"Frigate {camera}", _csv(cfg["watch_labels"]), list(form), False)
+    cfg = db.get_frigate()
+    _announce(frigate_key(camera), f"Frigate {camera}", cfg["watch_labels"], cfg["form"], False, cfg["outputs"])
+
+
+def build_attributes(result, lines, meta, attrs_cfg):
+    """Arma los atributos publicados según lo que el usuario eligió en 'Salidas'."""
+    attrs = {"objects_count": summarize_objects(result), **meta}
+    if attrs_cfg.get("lines"):
+        attrs["lines"] = lines
+    if attrs_cfg.get("scene"):
+        attrs["scene"] = result.get("scene")
+    if attrs_cfg.get("objects"):
+        attrs["objects"] = [{k: o.get(k) for k in ("id", "name", "score", "bbox", "position", "description")}
+                            for o in result.get("objects") or []]
+    if attrs_cfg.get("text"):
+        attrs["text"] = result.get("text")
+    if attrs_cfg.get("relations"):
+        attrs["relations"] = result.get("relations")
+    if attrs_cfg.get("reasoning"):
+        attrs["reasoning"] = result.get("reasoning")
+    if attrs_cfg.get("raw"):
+        attrs["raw"] = strip_masks(result)
+    return attrs
+
+
+def strip_masks(result):
+    r = dict(result)
+    r["objects"] = [{k: v for k, v in o.items() if k != "mask"} for o in result.get("objects") or []]
+    return r
 
 
 def start_worker(cam):
@@ -123,7 +163,8 @@ def on_result(key, entry):
     labels = {l.lower(): label_present(result, l) for l in _csv(entry["labels"])}
     form = {k: (v.get("value") if isinstance(v, dict) else v) for k, v in (result.get("form") or {}).items()}
     lines = entry["lines"]
-    if mqtt:
+    outputs = db.merge_outputs(entry.get("outputs"))
+    if mqtt and outputs["mqtt"]:
         payload = {
             "summary": lines[0] if lines else "",
             "count": len(result.get("objects") or []),
@@ -132,17 +173,7 @@ def on_result(key, entry):
             "latency_ms": entry["latency_ms"],
             "ts": entry["ts"],
         }
-        attrs = {
-            "lines": lines,
-            "scene": result.get("scene"),
-            "objects": [{k: o.get(k) for k in ("id", "name", "score", "bbox", "position", "description")}
-                        for o in result.get("objects") or []],
-            "text": result.get("text"),
-            "relations": result.get("relations"),
-            "objects_count": summarize_objects(result),
-            **entry["meta"],
-        }
-        mqtt.publish_result(key, payload, attrs)
+        mqtt.publish_result(key, payload, build_attributes(result, lines, entry["meta"], outputs["attributes"]))
     msg = public_entry(entry, with_image=True)
     msg["labels"] = labels
     msg["form_values"] = form
@@ -166,7 +197,8 @@ def _online_loop():
             w = workers.get(cam["id"])
             online = bool(w and w.online)
             k = camera_key(cam["id"])
-            if last.get(k) != online and mqtt:
+            o = cam["outputs"]
+            if last.get(k) != online and mqtt and o["mqtt"] and o["sensors"]["online"]:
                 mqtt.publish_online(k, online)
                 last[k] = online
         time.sleep(2)
@@ -180,23 +212,63 @@ async def startup():
     db.init()
     engine.listeners.append(on_result)
     engine.start()
-    host = os.environ.get("MQTT_HOST")
-    if host:
-        mqtt = MqttBridge(host, os.environ.get("MQTT_PORT", 1883), os.environ.get("MQTT_USER"),
-                          os.environ.get("MQTT_PASSWORD"))
-        mqtt.start()
-    else:
-        log.warning("MQTT no configurado: los resultados solo se verán en la web y la integración")
     frigate = FrigateWatcher(engine, db.get_frigate, announce_frigate)
-    if mqtt:
-        mqtt.subscribe(frigate.topic(), lambda p: threading.Thread(target=frigate.handle, args=(p,), daemon=True).start())
+    start_mqtt()
     for cam in db.list_cameras():
-        announce_camera(cam)
         start_worker(cam)
     threading.Thread(target=_online_loop, daemon=True).start()
     # precarga del modelo en segundo plano
     threading.Thread(target=engine.preload, daemon=True).start()
     threading.Thread(target=_supervisor_discovery, daemon=True).start()
+
+
+def effective_mqtt(cfg=None):
+    """Conexión MQTT a usar: la manual guardada o la que informa el Supervisor (variables de entorno)."""
+    cfg = cfg or db.get_mqtt()
+    if cfg["mode"] == "manual":
+        return {"host": cfg["host"], "port": int(cfg["port"] or 1883), "username": cfg["username"],
+                "password": cfg["password"], "tls": bool(cfg["tls"]), "source": "manual"}
+    return {"host": os.environ.get("MQTT_HOST", ""), "port": int(os.environ.get("MQTT_PORT") or 1883),
+            "username": os.environ.get("MQTT_USER", ""), "password": os.environ.get("MQTT_PASSWORD", ""),
+            "tls": False, "source": "auto"}
+
+
+def _frigate_cb(payload):
+    threading.Thread(target=frigate.handle, args=(payload,), daemon=True).start()
+
+
+def _announce_all():
+    for cam in db.list_cameras():
+        announce_camera(cam)
+        w = workers.get(cam["id"])
+        o = cam["outputs"]
+        if mqtt and o["mqtt"] and o["sensors"]["online"]:
+            mqtt.publish_online(camera_key(cam["id"]), bool(w and w.online))
+    for camname in (frigate.cameras if frigate else []):
+        announce_frigate(camname)
+
+
+def start_mqtt():
+    """(Re)crea el cliente MQTT con la configuración actual."""
+    global mqtt
+    if mqtt:
+        mqtt.stop()
+        mqtt = None
+    cfg = db.get_mqtt()
+    conn = effective_mqtt(cfg)
+    if not cfg["enabled"]:
+        log.info("Salida MQTT desactivada desde la web")
+        return
+    if not conn["host"]:
+        log.warning("MQTT sin broker: configuralo en la pestaña MQTT")
+        return
+    bridge = MqttBridge(conn["host"], conn["port"], conn["username"], conn["password"],
+                        cfg["base_topic"], cfg["discovery_prefix"], conn["tls"])
+    bridge.on_connected = _announce_all
+    if frigate:
+        bridge.subscribe(frigate.topic(), _frigate_cb)
+    mqtt = bridge
+    bridge.start()
 
 
 def _supervisor_discovery():
@@ -272,13 +344,31 @@ def api_analyze_now(cid: int):
     return {"queued": True}
 
 
+@app.get("/api/cameras/{cid}/preview.jpg")
+def api_preview(cid: int):
+    """Último frame recibido del stream (sin analizar), para la vista previa."""
+    w = workers.get(cid)
+    if not w or w.last_frame is None:
+        raise HTTPException(404, "Sin frames de esta cámara")
+    from .inference import encode_jpeg
+    return Response(encode_jpeg(w.last_frame, 70), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/outputs/defaults")
+def api_outputs_defaults():
+    return db.DEFAULT_OUTPUTS
+
+
 @app.post("/api/test")
 def api_test(body: dict):
     ok, res = probe(body.get("url", ""))
     if not ok:
         return {"ok": False, "error": res}
+    import base64
+
+    from .inference import encode_jpeg
     h, w = res.shape[:2]
-    return {"ok": True, "width": w, "height": h}
+    return {"ok": True, "width": w, "height": h, "frame_b64": base64.b64encode(encode_jpeg(res, 70)).decode()}
 
 
 # ---------------- resultados ----------------
@@ -296,6 +386,7 @@ def api_state():
     for cam in db.list_cameras():
         k = camera_key(cam["id"])
         sources.append({"key": k, "name": cam["name"], "kind": "rtsp", "labels": _csv(cam["labels"]),
+                        "id": cam["id"], "outputs": cam["outputs"],
                         "form": list((parse_form(cam["form"]) or {}).keys()),
                         "online": camera_status(cam)["online"], "latest": public_entry(engine.latest.get(k))})
     cfg = db.get_frigate()
@@ -303,6 +394,7 @@ def api_state():
         k = frigate_key(camname)
         sources.append({"key": k, "name": f"Frigate {camname}", "kind": "frigate",
                         "labels": _csv(cfg["watch_labels"]), "form": list((parse_form(cfg["form"]) or {}).keys()),
+                        "outputs": cfg["outputs"],
                         "online": None, "latest": public_entry(engine.latest.get(k))})
     return {"sources": sources, "stats": api_stats()}
 
@@ -349,7 +441,7 @@ def api_frigate_get():
 def api_frigate_put(cfg: FrigateIn):
     saved = db.set_frigate(cfg.model_dump())
     if mqtt and frigate:
-        mqtt.subscribe(frigate.topic(), lambda p: threading.Thread(target=frigate.handle, args=(p,), daemon=True).start())
+        mqtt.subscribe(frigate.topic(), _frigate_cb)
         for camname in frigate.cameras:
             announce_frigate(camname)
     return saved
@@ -359,6 +451,89 @@ def api_frigate_put(cfg: FrigateIn):
 def api_frigate_test(body: dict):
     ok, res = frigate.test(body.get("url", ""))
     return {"ok": ok, "cameras": res} if ok else {"ok": False, "error": res}
+
+
+# ---------------- MQTT ----------------
+class MqttIn(BaseModel):
+    enabled: bool = True
+    mode: str = Field(default="auto", pattern="^(auto|manual)$")
+    host: str = ""
+    port: int = Field(default=1883, ge=1, le=65535)
+    username: str = ""
+    password: str = ""
+    clear_password: bool = False
+    tls: bool = False
+    base_topic: str = Field(default="cactus_vision", min_length=1)
+    discovery_prefix: str = Field(default="homeassistant", min_length=1)
+
+
+def _mqtt_public(cfg):
+    d = {k: v for k, v in cfg.items() if k != "password"}
+    d["has_password"] = bool(cfg.get("password"))
+    auto = effective_mqtt({**cfg, "mode": "auto"})
+    d["auto"] = {"host": auto["host"], "port": auto["port"], "username": auto["username"]}
+    d["status"] = {"connected": bool(mqtt and mqtt.connected), "host": mqtt.host if mqtt else "",
+                   "port": mqtt.port if mqtt else None, "error": mqtt.last_error if mqtt else ""}
+    return d
+
+
+@app.get("/api/mqtt")
+def api_mqtt_get():
+    return _mqtt_public(db.get_mqtt())
+
+
+@app.put("/api/mqtt")
+def api_mqtt_put(cfg: MqttIn):
+    old = db.get_mqtt()
+    if mqtt and (old["base_topic"] != cfg.base_topic or old["discovery_prefix"] != cfg.discovery_prefix):
+        for cam in db.list_cameras():  # limpiar entidades publicadas con los topics viejos
+            mqtt.remove(camera_key(cam["id"]))
+    saved = db.set_mqtt(cfg.model_dump())
+    start_mqtt()
+    return _mqtt_public(saved)
+
+
+@app.post("/api/mqtt/test")
+def api_mqtt_test(cfg: MqttIn):
+    """Prueba conectar con los datos del formulario (sin guardarlos)."""
+    import paho.mqtt.client as pm
+
+    stored = db.get_mqtt()
+    if cfg.mode == "manual":
+        conn = {"host": cfg.host, "port": cfg.port, "username": cfg.username,
+                "password": cfg.password or stored["password"], "tls": cfg.tls}
+    else:
+        conn = effective_mqtt({**stored, "mode": "auto"})
+    if not conn["host"]:
+        return {"ok": False, "error": "Sin host: Home Assistant no informó un broker (¿está instalado Mosquitto?)"}
+    done = threading.Event()
+    result = {}
+
+    def on_connect(c, u, f, rc, p=None):
+        result["rc"] = rc
+        done.set()
+
+    c = pm.Client(pm.CallbackAPIVersion.VERSION2, client_id=f"cactus_vision_test_{int(time.time())}")
+    if conn["username"]:
+        c.username_pw_set(conn["username"], conn["password"] or None)
+    if conn["tls"]:
+        c.tls_set()
+    c.on_connect = on_connect
+    try:
+        c.connect(conn["host"], int(conn["port"]), keepalive=10)
+        c.loop_start()
+        done.wait(6)
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    finally:
+        c.loop_stop()
+        c.disconnect()
+    rc = result.get("rc")
+    if rc is None:
+        return {"ok": False, "error": "Sin respuesta del broker"}
+    if getattr(rc, "is_failure", False):
+        return {"ok": False, "error": f"Rechazado: {rc}"}
+    return {"ok": True, "host": conn["host"], "port": conn["port"]}
 
 
 @app.get("/api/stats")

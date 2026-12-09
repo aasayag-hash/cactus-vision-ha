@@ -60,7 +60,8 @@ class FrigateWatcher:
         if camera not in self.cameras:
             self.cameras.add(camera)
             self.on_new_camera(camera)
-        opts = {"language": cfg["language"], "form": cfg["form"], "labels": cfg["watch_labels"]}
+        opts = {"language": cfg["language"], "form": cfg["form"], "labels": cfg["watch_labels"],
+                "outputs": cfg["outputs"]}
         self.engine.submit(frigate_key(camera), frame, opts,
                            {"source": "frigate", "camera": camera, "event_id": ev_id, "frigate_label": label})
 

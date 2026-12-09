@@ -159,6 +159,10 @@ class Engine:
                 self.stats["last_error"] = str(e)
                 log.exception("Error de inferencia en %s", key)
                 continue
+            outputs = opts.get("outputs") or {}
+            min_score = float(outputs.get("min_score") or 0)
+            if min_score > 0:
+                result["objects"] = [o for o in result.get("objects") or [] if (o.get("score") or 0) >= min_score]
             n = self.stats["count"]
             self.stats["avg_ms"] = (self.stats["avg_ms"] * min(n, 49) + ms) / (min(n, 49) + 1)
             self.stats["count"] = n + 1
@@ -172,6 +176,7 @@ class Engine:
                 "annotated": encode_jpeg(annotate(frame, result)),
                 "meta": meta,
                 "labels": opts.get("labels", ""),
+                "outputs": outputs,
             }
             self.latest[key] = entry
             for cb in list(self.listeners):
@@ -186,6 +191,7 @@ def public_entry(entry, with_image=False):
     if not entry:
         return None
     d = {k: entry[k] for k in ("key", "ts", "latency_ms", "result", "lines", "meta")}
+    d["outputs"] = entry.get("outputs") or {}
     d["objects"] = summarize_objects(entry["result"])
     if with_image:
         d["frame_b64"] = base64.b64encode(entry["jpeg"]).decode()

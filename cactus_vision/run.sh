@@ -4,18 +4,14 @@ set -e
 
 export CV_LOG_LEVEL="$(bashio::config 'log_level')"
 
-if bashio::config.has_value 'mqtt_host'; then
-    export MQTT_HOST="$(bashio::config 'mqtt_host')"
-    export MQTT_PORT="$(bashio::config 'mqtt_port')"
-    export MQTT_USER="$(bashio::config 'mqtt_user')"
-    export MQTT_PASSWORD="$(bashio::config 'mqtt_password')"
-elif bashio::services.available 'mqtt'; then
+# Broker que informa HA (modo "auto"). El modo manual se configura en la web, pestaña MQTT.
+if bashio::services.available 'mqtt'; then
     export MQTT_HOST="$(bashio::services mqtt 'host')"
     export MQTT_PORT="$(bashio::services mqtt 'port')"
     export MQTT_USER="$(bashio::services mqtt 'username')"
     export MQTT_PASSWORD="$(bashio::services mqtt 'password')"
 else
-    bashio::log.warning "No hay broker MQTT: solo web + integración"
+    bashio::log.warning "HA no informa un broker MQTT: configuralo en la web (pestaña MQTT)"
 fi
 
 mkdir -p /data/cache
