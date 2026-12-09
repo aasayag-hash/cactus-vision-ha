@@ -1,0 +1,14 @@
+{
+  "domain": "cactus_vision",
+  "name": "Cactus Vision",
+  "codeowners": ["@aasayag-hash"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/aasayag-hash/cactus-vision-ha",
+  "hassio": true,
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/aasayag-hash/cactus-vision-ha/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

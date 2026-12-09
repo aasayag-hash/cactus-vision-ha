@@ -1,0 +1,46 @@
+analyze_now:
+  fields:
+    camera_id:
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 9999
+          mode: box
+add_camera:
+  fields:
+    name:
+      required: true
+      selector:
+        text:
+    url:
+      required: true
+      example: rtsp://usuario:clave@192.168.1.50:554/stream1
+      selector:
+        text:
+    interval_s:
+      default: 5
+      selector:
+        number:
+          min: 0.2
+          max: 3600
+          step: 0.1
+          unit_of_measurement: s
+    labels:
+      example: persona,auto
+      selector:
+        text:
+    language:
+      default: es
+      selector:
+        text:
+remove_camera:
+  fields:
+    camera_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 9999
+          mode: box

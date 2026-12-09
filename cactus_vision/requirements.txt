@@ -1,0 +1,8 @@
+cactus-compute>=4.3
+fastapi>=0.110
+uvicorn[standard]>=0.29
+opencv-python-headless>=4.9
+numpy>=1.26
+paho-mqtt>=2.0
+requests>=2.31
+pydantic>=2.5

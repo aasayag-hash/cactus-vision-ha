@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Cactus Vision",
+        "description": "URL del add-on Cactus Vision (por ejemplo http://<hostname-del-addon>:8099).",
+        "data": {
+          "url": "URL"
+        }
+      },
+      "hassio_confirm": {
+        "title": "Cactus Vision",
+        "description": "¿Configurar Cactus Vision usando el add-on detectado ({addon})?"
+      }
+    },
+    "error": {
+      "cannot_connect": "No se pudo conectar con el add-on"
+    },
+    "abort": {
+      "already_configured": "Ya está configurado",
+      "cannot_connect": "Could not connect to the add-on"
+    }
+  },
+  "services": {
+    "analyze_now": {
+      "name": "Analizar ahora",
+      "description": "Fuerza un análisis con el último frame de la cámara.",
+      "fields": {
+        "camera_id": {
+          "name": "ID de cámara",
+          "description": "ID numérico de la cámara en el add-on."
+        }
+      }
+    },
+    "add_camera": {
+      "name": "Agregar cámara",
+      "description": "Agrega una cámara RTSP al add-on.",
+      "fields": {
+        "name": {
+          "name": "Nombre",
+          "description": "Nombre de la cámara."
+        },
+        "url": {
+          "name": "URL RTSP",
+          "description": "URL del stream."
+        },
+        "interval_s": {
+          "name": "Intervalo",
+          "description": "Segundos entre frames analizados."
+        },
+        "labels": {
+          "name": "Objetos a vigilar",
+          "description": "Lista separada por comas."
+        },
+        "language": {
+          "name": "Idioma",
+          "description": "Idioma de la descripción."
+        }
+      }
+    },
+    "remove_camera": {
+      "name": "Borrar cámara",
+      "description": "Borra una cámara del add-on.",
+      "fields": {
+        "camera_id": {
+          "name": "ID de cámara",
+          "description": "ID numérico de la cámara."
+        }
+      }
+    }
+  }
+}

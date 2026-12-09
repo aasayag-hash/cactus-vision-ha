@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cactus Vision</title>
+<style>
+  :root{--bg:#111315;--panel:#181b1e;--line:#2a2e33;--text:#e6e8ea;--mut:#8b9298;--ok:#2fbf71;--bad:#e5484d;--acc:#4da3ff;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  header{display:flex;align-items:center;gap:16px;padding:14px 22px;border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0;font-weight:600}
+  .dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--bad)}
+  .dot.ok{background:var(--ok)}
+  .tabs{margin-left:auto;display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .tabs button{background:none;border:0;color:var(--mut);padding:7px 14px;cursor:pointer;font:inherit}
+  .tabs button.on{background:var(--panel);color:var(--text)}
+  .stats{font-family:var(--mono);color:var(--mut);font-size:12px}
+  main{padding:20px 22px}
+  .bar{display:flex;gap:10px;align-items:center;margin-bottom:14px}
+  button.btn{background:var(--panel);border:1px solid var(--line);color:var(--text);padding:8px 14px;border-radius:6px;cursor:pointer;font:inherit}
+  button.btn:hover{border-color:#3d434a}
+  button.pri{background:var(--acc);border-color:var(--acc);color:#04121f;font-weight:600}
+  button.sm{padding:4px 10px;font-size:13px}
+  button.danger{color:#ff8a8d}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:500}
+  tr.on td:first-child{box-shadow:inset 4px 0 var(--ok)}
+  tr.off td:first-child{box-shadow:inset 4px 0 var(--bad)}
+  tr.on{background:rgba(47,191,113,.07)}
+  tr.off{background:rgba(229,72,77,.07)}
+  .pill{font-size:12px;padding:2px 8px;border-radius:99px;font-family:var(--mono)}
+  .pill.ok{background:rgba(47,191,113,.18);color:#6fe3a4}
+  .pill.bad{background:rgba(229,72,77,.18);color:#ff9a9d}
+  .pill.mut{background:#24282c;color:var(--mut)}
+  .mono{font-family:var(--mono);font-size:12px;color:var(--mut)}
+  .sum{max-width:340px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .actions{display:flex;gap:6px;justify-content:flex-end}
+  .empty{padding:40px;text-align:center;color:var(--mut)}
+  dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;width:min(560px,94vw);padding:0}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  form.f{padding:20px;display:grid;gap:12px}
+  form.f h2{margin:0 0 4px;font-size:16px}
+  label{display:grid;gap:4px;font-size:12px;color:var(--mut)}
+  input,select,textarea{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit}
+  textarea{font-family:var(--mono);font-size:12px;min-height:70px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .hint{font-size:11px;color:var(--mut)}
+  .msg{font-size:13px;min-height:18px}
+  .msg.ok{color:#6fe3a4}.msg.bad{color:#ff9a9d}
+  /* Live */
+  .live-top{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+  .live-top select{min-width:220px}
+  .meta{margin-left:auto;font-family:var(--mono);color:var(--mut);font-size:13px}
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .cap{font-size:11px;letter-spacing:.12em;color:var(--mut);text-transform:uppercase;margin:0 0 8px;font-family:var(--mono)}
+  .stage{position:relative;background:#0b0c0d;border:1px solid var(--line);border-radius:6px;min-height:280px;display:flex;align-items:center;justify-content:center}
+  .stage img{max-width:100%;display:block}
+  .stage canvas{position:absolute;pointer-events:none}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:6px}
+  .desc{padding:12px 16px;min-height:120px}
+  .desc p{margin:6px 0}
+  details.json summary{padding:10px 16px;cursor:pointer;font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--mut)}
+  pre{margin:0;padding:12px 16px;max-height:420px;overflow:auto;font:12px/1.5 var(--mono);border-top:1px solid var(--line)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 16px 12px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="engineDot" title="Motor"></span>
+  <h1>Cactus Vision</h1>
+  <span class="stats" id="stats">cargando…</span>
+  <nav class="tabs">
+    <button data-tab="cams" class="on">Cámaras</button>
+    <button data-tab="frigate">Frigate</button>
+    <button data-tab="live">Live</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ======== CÁMARAS ======== -->
+  <section id="tab-cams">
+    <div class="bar">
+      <button class="btn pri" id="btnAdd">+ Agregar cámara</button>
+      <span class="hint">Verde: recibiendo stream · Rojo: sin stream</span>
+    </div>
+    <table>
+      <thead><tr><th>Nombre</th><th>Estado</th><th>URL</th><th>Inferencia</th><th>Último análisis</th><th></th></tr></thead>
+      <tbody id="camRows"></tbody>
+    </table>
+  </section>
+
+  <!-- ======== FRIGATE ======== -->
+  <section id="tab-frigate" class="hidden">
+    <form class="f box" id="frigateForm" style="max-width:640px">
+      <h2>Análisis de eventos de Frigate</h2>
+      <p class="hint" style="margin:0">Cuando Frigate publica un evento nuevo (detección de movimiento/objeto) se baja el snapshot y Mirage lo analiza una sola vez.</p>
+      <label><span><input type="checkbox" name="enabled"> Activado</span></label>
+      <div class="row">
+        <label>URL de Frigate<input name="url" placeholder="http://ccab4aaf-frigate:5000"></label>
+        <label>Prefijo MQTT<input name="topic_prefix" placeholder="frigate"></label>
+      </div>
+      <div class="row">
+        <label>Cámaras de Frigate (vacío = todas)<input name="cameras" placeholder="entrada,patio"></label>
+        <label>Labels de Frigate que disparan (vacío = todos)<input name="labels" placeholder="person,car"></label>
+      </div>
+      <div class="row">
+        <label>Idioma de la descripción<select name="language"><option>es</option><option>en</option><option>de</option><option>fr</option><option>it</option><option>nl</option><option>pl</option></select></label>
+        <label>Objetos a vigilar (binary_sensor)<input name="watch_labels" placeholder="persona,auto"></label>
+      </div>
+      <label>Formulario de extracción (JSON, opcional)<textarea name="form" placeholder='{"puerta": {"enum": ["abierta","cerrada"]}}'></textarea></label>
+      <div class="bar">
+        <button class="btn pri" type="submit">Guardar</button>
+        <button class="btn" type="button" id="frigateTest">Probar conexión</button>
+        <span class="msg" id="frigateMsg"></span>
+      </div>
+      <div class="mono" id="frigateStatus"></div>
+    </form>
+  </section>
+
+  <!-- ======== LIVE ======== -->
+  <section id="tab-live" class="hidden">
+    <div class="live-top">
+      <select id="liveSel"></select>
+      <button class="btn" id="btnPause">Pausar</button>
+      <button class="btn" id="btnNow">Analizar ahora</button>
+      <button class="btn" id="btnUpload">Subir imagen</button>
+      <input type="file" id="fileIn" accept="image/*" class="hidden">
+      <span class="meta"><span class="dot" id="liveDot"></span> <span id="liveMeta">—</span></span>
+    </div>
+    <div class="grid">
+      <div>
+        <p class="cap">Cámara</p>
+        <div class="stage" id="stage"><img id="liveImg" alt=""><canvas id="liveCv"></canvas><span class="hint" id="liveEmpty">Sin resultados todavía</span></div>
+      </div>
+      <div>
+        <p class="cap">Descripción</p>
+        <div class="box desc" id="liveDesc"></div>
+        <div class="chips" id="liveChips" style="padding:10px 0"></div>
+        <details class="box json" open><summary>JSON</summary><pre id="liveJson"></pre></details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form class="f" id="camForm" method="dialog">
+    <h2 id="dlgTitle">Agregar cámara</h2>
+    <label>Nombre<input name="name" required maxlength="60" placeholder="Entrada"></label>
+    <label>URL RTSP<input name="url" required placeholder="rtsp://usuario:clave@192.168.1.50:554/stream1"></label>
+    <div class="row">
+      <label>Analizar 1 frame cada (segundos)<input name="interval_s" type="number" min="0.2" step="0.1" value="5"></label>
+      <label>Equivale a<input id="fpm" disabled></label>
+    </div>
+    <div class="row">
+      <label>Idioma<select name="language"><option>es</option><option>en</option><option>de</option><option>fr</option><option>it</option><option>nl</option><option>pl</option></select></label>
+      <label>Objetos a vigilar (binary_sensor)<input name="labels" placeholder="persona,auto,perro"></label>
+    </div>
+    <label>Formulario de extracción (JSON, opcional)<textarea name="form" placeholder='{"porton": {"enum": ["abierto","cerrado"]}, "personas": {"type":"integer","minimum":0,"maximum":10}}'></textarea>
+      <span class="hint">Cada campo se publica como sensor en Home Assistant. Tipos soportados: enum (opciones), integer con minimum/maximum.</span></label>
+    <label><span><input type="checkbox" name="enabled" checked> Habilitada</span></label>
+    <div class="bar">
+      <button class="btn pri" value="save" id="btnSave">Guardar</button>
+      <button class="btn" type="button" id="btnProbe">Probar stream</button>
+      <button class="btn" type="button" id="btnCancel">Cancelar</button>
+      <span class="msg" id="dlgMsg"></span>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = async (path, opts = {}) => {
+  const r = await fetch(path.replace(/^\//, ''), {headers: {'Content-Type': 'application/json'}, ...opts});
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail || body));
+  return body;
+};
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ago = ts => { if (!ts) return '—'; const s = Math.round(Date.now()/1000 - ts); return s < 60 ? `hace ${s}s` : s < 3600 ? `hace ${Math.round(s/60)}m` : `hace ${Math.round(s/3600)}h`; };
+
+let cams = [], editing = null, liveKey = null, liveData = {}, liveFrozen = false;
+
+// ---------- tabs ----------
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  ['cams','frigate','live'].forEach(x => $('#tab-' + x).classList.toggle('hidden', x !== t));
+  if (t === 'frigate') loadFrigate();
+  if (t === 'live') fillLiveSel();
+}
+
+// ---------- cámaras ----------
+async function loadCams() {
+  try { cams = await api('api/cameras'); } catch (e) { return; }
+  const rows = cams.map(c => {
+    const st = c.status, on = c.enabled && st.online;
+    const state = !c.enabled ? '<span class="pill mut">deshabilitada</span>'
+      : on ? '<span class="pill ok">● recibiendo</span>' : `<span class="pill bad" title="${esc(st.error)}">● sin stream</span>`;
+    return `<tr class="${c.enabled ? (on ? 'on' : 'off') : ''}">
+      <td><b>${esc(c.name)}</b></td><td>${state}${st.paused ? ' <span class="pill mut">pausada</span>' : ''}</td>
+      <td class="mono">${esc(c.url_masked)}</td>
+      <td class="mono">1 cada ${c.interval_s}s${st.latency_ms ? ` · ${Math.round(st.latency_ms)} ms` : ''}</td>
+      <td><div class="sum" title="${esc(st.summary)}">${esc(st.summary) || '—'}</div><div class="mono">${ago(st.last_inference_ts)}</div></td>
+      <td><div class="actions">
+        <button class="btn sm" onclick="openLive('${c.key}')">Ver</button>
+        <button class="btn sm" onclick="openEdit(${c.id})">Editar</button>
+        <button class="btn sm danger" onclick="delCam(${c.id})">Borrar</button></div></td></tr>`;
+  });
+  $('#camRows').innerHTML = rows.join('') || '<tr><td colspan="6" class="empty">No hay cámaras. Agregá una con “+ Agregar cámara”.</td></tr>';
+}
+
+async function loadStats() {
+  try {
+    const s = await api('api/stats');
+    $('#engineDot').classList.toggle('ok', s.ready);
+    $('#stats').textContent = `${s.ready ? 'Mirage listo' : 'cargando Mirage…'} · ${s.count} análisis · ${Math.round(s.avg_ms)} ms prom · cola ${s.queue} · MQTT ${s.mqtt_configured ? (s.mqtt ? 'conectado' : 'desconectado') : 'no configurado'}${s.queue > 3 ? ' · ⚠ cola creciendo: subí el intervalo' : ''}${s.last_error ? ' · último error: ' + s.last_error : ''}`;
+  } catch (e) {}
+}
+
+const form = $('#camForm');
+const updFpm = () => { const v = parseFloat(form.interval_s.value) || 0; $('#fpm').value = v ? `${(60/v).toFixed(1)} frames/min` : ''; };
+form.interval_s.oninput = updFpm;
+
+$('#btnAdd').onclick = () => openEdit(null);
+$('#btnCancel').onclick = () => $('#dlg').close();
+function openEdit(id) {
+  editing = id;
+  const c = cams.find(x => x.id === id) || {name:'', url:'', interval_s:5, language:'es', labels:'persona', form:'', enabled:true};
+  $('#dlgTitle').textContent = id ? 'Editar cámara' : 'Agregar cámara';
+  for (const k of ['name','url','interval_s','language','labels','form']) form[k].value = c[k];
+  form.enabled.checked = c.enabled;
+  $('#dlgMsg').textContent = ''; updFpm();
+  $('#dlg').showModal();
+}
+form.onsubmit = async e => {
+  e.preventDefault();
+  const data = {name: form.name.value.trim(), url: form.url.value.trim(), interval_s: parseFloat(form.interval_s.value),
+    language: form.language.value, labels: form.labels.value, form: form.form.value, enabled: form.enabled.checked};
+  try {
+    await api(editing ? `api/cameras/${editing}` : 'api/cameras', {method: editing ? 'PUT' : 'POST', body: JSON.stringify(data)});
+    $('#dlg').close(); loadCams();
+  } catch (err) { setMsg('#dlgMsg', err.message, false); }
+};
+$('#btnProbe').onclick = async () => {
+  setMsg('#dlgMsg', 'Probando…', true);
+  const r = await api('api/test', {method:'POST', body: JSON.stringify({url: form.url.value.trim()})}).catch(e => ({ok:false, error:e.message}));
+  setMsg('#dlgMsg', r.ok ? `✓ Stream OK (${r.width}×${r.height})` : `✗ ${r.error}`, r.ok);
+};
+async function delCam(id) {
+  const c = cams.find(x => x.id === id);
+  if (!confirm(`¿Borrar la cámara “${c.name}”? También se eliminan sus entidades en Home Assistant.`)) return;
+  await api(`api/cameras/${id}`, {method:'DELETE'}); loadCams();
+}
+function setMsg(sel, text, ok) { const m = $(sel); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'bad'); }
+
+// ---------- frigate ----------
+const ff = $('#frigateForm');
+async function loadFrigate() {
+  const c = await api('api/frigate');
+  for (const k of ['url','topic_prefix','cameras','labels','language','watch_labels','form']) ff[k].value = c[k];
+  ff.enabled.checked = c.enabled;
+  const s = c.status;
+  $('#frigateStatus').textContent = `MQTT: ${s.mqtt ? 'conectado' : 'desconectado'} · eventos analizados: ${s.events}` +
+    (s.last_event ? ` · último: ${s.last_event.camera}/${s.last_event.label} ${ago(s.last_event.ts)}` : '') +
+    (s.cameras.length ? ` · cámaras vistas: ${s.cameras.join(', ')}` : '');
+}
+ff.onsubmit = async e => {
+  e.preventDefault();
+  const data = {enabled: ff.enabled.checked};
+  for (const k of ['url','topic_prefix','cameras','labels','language','watch_labels','form']) data[k] = ff[k].value.trim();
+  try { await api('api/frigate', {method:'PUT', body: JSON.stringify(data)}); setMsg('#frigateMsg', '✓ Guardado', true); loadFrigate(); }
+  catch (err) { setMsg('#frigateMsg', err.message, false); }
+};
+$('#frigateTest').onclick = async () => {
+  const r = await api('api/frigate/test', {method:'POST', body: JSON.stringify({url: ff.url.value.trim()})});
+  setMsg('#frigateMsg', r.ok ? `✓ Conectado. Cámaras: ${r.cameras.join(', ')}` : `✗ ${r.error}`, r.ok);
+};
+
+// ---------- live ----------
+const PALETTE = ['#ffc850','#78e678','#5aa0ff','#e678e6','#ff785a','#5adcf0','#f0dc5a','#ff6e8c'];
+async function fillLiveSel() {
+  const st = await api('api/state');
+  const sel = $('#liveSel');
+  sel.innerHTML = st.sources.map(s => `<option value="${s.key}">${esc(s.name)}</option>`).join('') || '<option value="">(sin fuentes)</option>';
+  if (liveKey && st.sources.some(s => s.key === liveKey)) sel.value = liveKey;
+  liveKey = sel.value || null;
+  st.sources.forEach(s => { if (s.latest && !liveData[s.key]) liveData[s.key] = s.latest; });
+  liveFrozen = false;
+  if (liveKey) { const r = await api(`api/results/${liveKey}`).catch(() => null); if (r) liveData[liveKey] = r; }
+  renderLive(); updPauseBtn();
+}
+$('#liveSel').onchange = e => { liveKey = e.target.value; liveFrozen = false; fillLiveSel(); };
+function openLive(key) { liveKey = key; showTab('live'); }
+const camIdOf = key => key && key.startsWith('cam') ? parseInt(key.slice(3)) : null;
+function updPauseBtn() {
+  const id = camIdOf(liveKey), c = cams.find(x => x.id === id);
+  $('#btnPause').disabled = $('#btnNow').disabled = !c;
+  $('#btnPause').textContent = c && c.status.paused ? 'Reanudar' : 'Pausar';
+}
+$('#btnPause').onclick = async () => {
+  const id = camIdOf(liveKey), c = cams.find(x => x.id === id); if (!c) return;
+  await api(`api/cameras/${id}/pause?paused=${!c.status.paused}`, {method:'POST'}).catch(e => alert(e.message));
+  await loadCams(); updPauseBtn();
+};
+$('#btnNow').onclick = () => api(`api/cameras/${camIdOf(liveKey)}/analyze`, {method:'POST'}).catch(e => alert(e.message));
+$('#btnUpload').onclick = () => $('#fileIn').click();
+$('#fileIn').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('#liveMeta').textContent = 'analizando imagen…';
+  const r = await fetch('api/analyze?language=es', {method:'POST', body: f});
+  if (!r.ok) { $('#liveMeta').textContent = 'error al analizar'; return; }
+  liveFrozen = true; renderLive(await r.json()); e.target.value = '';
+};
+
+function renderLive(d) {
+  d = d || liveData[liveKey];
+  const img = $('#liveImg'), cv = $('#liveCv');
+  if (!d) { img.removeAttribute('src'); $('#liveEmpty').classList.remove('hidden'); $('#liveDesc').innerHTML = ''; $('#liveJson').textContent = ''; $('#liveChips').innerHTML=''; $('#liveMeta').textContent = '—'; cv.width = 0; return; }
+  $('#liveEmpty').classList.add('hidden');
+  const id = camIdOf(liveKey), c = cams.find(x => x.id === id);
+  $('#liveDot').classList.toggle('ok', d.meta?.source === 'upload' || d.meta?.source === 'frigate' || !!(c && c.status.online));
+  $('#liveMeta').textContent = `${d.meta?.source === 'upload' ? 'imagen subida' : ago(d.ts)} · ${Math.round(d.latency_ms)} ms`;
+  $('#liveDesc').innerHTML = (d.lines || []).map(l => `<p>${esc(l)}</p>`).join('') || '<p class="hint">Sin descripción</p>';
+  $('#liveChips').innerHTML = Object.entries(d.objects || {}).map(([n, k]) => `<span class="pill mut">${esc(n)} × ${k}</span>`).join('');
+  $('#liveJson').textContent = JSON.stringify(d.result, (k, v) => k === 'mask' ? undefined : v, 2);
+  img.onload = () => drawOverlay(d.result);
+  if (d.frame_b64) img.src = 'data:image/jpeg;base64,' + d.frame_b64;
+  else img.src = `api/results/${liveKey}/frame.jpg?t=${d.ts}`;
+}
+function drawOverlay(result) {
+  const img = $('#liveImg'), cv = $('#liveCv');
+  const w = img.clientWidth, h = img.clientHeight;
+  cv.width = w; cv.height = h; cv.style.left = img.offsetLeft + 'px'; cv.style.top = img.offsetTop + 'px';
+  const g = cv.getContext('2d'); g.clearRect(0, 0, w, h);
+  const sx = w / 1000, sy = h / 1000;
+  for (const o of result.objects || []) {
+    const col = PALETTE[(o.id || 0) % PALETTE.length];
+    g.strokeStyle = col; g.lineWidth = 1;
+    for (const poly of o.mask || []) {
+      if (poly.length < 6) continue;
+      g.beginPath(); g.moveTo(poly[0]*sx, poly[1]*sy);
+      for (let i = 2; i < poly.length; i += 2) g.lineTo(poly[i]*sx, poly[i+1]*sy);
+      g.closePath(); g.fillStyle = col + '22'; g.fill(); g.stroke();
+    }
+    if (!o.bbox) continue;
+    const [x1, y1, x2, y2] = o.bbox;
+    g.lineWidth = 1.5; g.strokeRect(x1*sx, y1*sy, (x2-x1)*sx, (y2-y1)*sy);
+    const name = o.name || '?', pct = Math.round((o.score || 0) * 100) + '%';
+    g.font = '600 12px ui-monospace,Consolas,monospace';
+    const wn = g.measureText(name).width, wp = g.measureText(pct).width, th = 18;
+    const ly = Math.max(0, y1*sy - th);
+    g.fillStyle = 'rgba(15,15,15,.85)'; g.fillRect(x1*sx, ly, wn + wp + 18, th);
+    g.strokeRect(x1*sx, ly, wn + wp + 18, th);
+    g.fillStyle = '#fff'; g.fillText(name, x1*sx + 5, ly + 13);
+    g.fillStyle = col; g.fillText(pct, x1*sx + wn + 13, ly + 13);
+  }
+}
+window.addEventListener('resize', () => { const d = liveData[liveKey]; if (d && !liveFrozen) drawOverlay(d.result); });
+
+// ---------- websocket ----------
+function connectWs() {
+  const u = new URL('ws/events', location.href); u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(u);
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type !== 'result') return;
+    liveData[m.data.key] = m.data;
+    if (m.data.key === liveKey && !liveFrozen && !$('#tab-live').classList.contains('hidden')) renderLive();
+  };
+  ws.onclose = () => setTimeout(connectWs, 3000);
+}
+
+loadCams().then(() => { const m = location.hash.match(/^#live(?:=(.+))?$/); if (m) openLive(m[1] ? decodeURIComponent(m[1]) : null); });
+loadStats(); connectWs();
+setInterval(() => { loadCams(); loadStats(); }, 2000);
+</script>
+</body>
+</html>
