@@ -1,3 +1,6 @@
+> **⚠ Este repositorio se mudó a [aasayag-hash/ha-addons](https://github.com/aasayag-hash/ha-addons)** y ya no se actualiza.
+> En Home Assistant agregá ese repositorio en lugar de este.
+
 # Cactus Vision para Home Assistant
 
 Analiza cámaras locales con [Mirage](https://cactuscompute.com/blog/mirage), el modelo de visión de 22 MB de [Cactus](https://github.com/cactus-compute/cactus), y publica en Home Assistant lo que ve.
